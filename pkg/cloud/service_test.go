@@ -84,6 +84,32 @@ func TestPollOperation(t *testing.T) {
 	}
 }
 
+type failingRateLimiter struct {
+	err error
+}
+
+func (f *failingRateLimiter) Accept(context.Context, *RateLimitKey) error {
+	return f.err
+}
+
+func (*failingRateLimiter) Observe(context.Context, error, *RateLimitKey) {}
+
+func TestPollOperationRateLimiterError(t *testing.T) {
+	t.Parallel()
+
+	rlErr := errors.New("rate: Wait(n=1) would exceed context deadline")
+	op := &fakeOperation{attemptsRemaining: 1}
+	s := Service{RateLimiter: &failingRateLimiter{err: rlErr}}
+
+	gotErr := s.pollOperation(context.Background(), op)
+	if !errors.Is(gotErr, rlErr) {
+		t.Errorf("pollOperation() = %v, want %v", gotErr, rlErr)
+	}
+	if op.attemptsRemaining != 1 {
+		t.Errorf("op.isDone was called despite RateLimiter.Accept error: attemptsRemaining = %d, want 1", op.attemptsRemaining)
+	}
+}
+
 type fakeOperation struct {
 	attemptsRemaining int
 	doneErr           error

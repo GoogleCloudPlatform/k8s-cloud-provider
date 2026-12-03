@@ -49,6 +49,13 @@ type acceptor interface {
 	Accept()
 }
 
+// waiter is an optional interface implemented by rate limiters (such as
+// flowcontrol.RateLimiter) that support context-aware waiting and cancel
+// token reservations when ctx is done.
+type waiter interface {
+	Wait(ctx context.Context) error
+}
+
 // AcceptRateLimiter wraps an Acceptor with RateLimiter parameters.
 type AcceptRateLimiter struct {
 	// Acceptor is the underlying rate limiter.
@@ -56,7 +63,17 @@ type AcceptRateLimiter struct {
 }
 
 // Accept wraps an Acceptor and blocks on Accept or context.Done(). Key is ignored.
+// If Acceptor also implements Wait(context.Context) error, Accept delegates to it
+// directly to avoid leaking goroutines and token reservations when ctx is done.
 func (rl *AcceptRateLimiter) Accept(ctx context.Context, _ *RateLimitKey) error {
+	if w, ok := rl.Acceptor.(waiter); ok {
+		return w.Wait(ctx)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
 	ch := make(chan struct{})
 	go func() {
 		rl.Acceptor.Accept()

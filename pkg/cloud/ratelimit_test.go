@@ -182,6 +182,58 @@ func TestAcceptRateLimiterWaitErrorWithDeadline(t *testing.T) {
 	}
 }
 
+func TestAcceptRateLimiterDoneContextSkipsWait(t *testing.T) {
+	t.Parallel()
+
+	// Wait returns an error that is not a context error. If Accept consulted
+	// Wait on an already done context, it would report this error instead of
+	// ctx.Err().
+	waitErr := errors.New("rate: Wait(n=1) exceeds limiter's burst 0")
+	tests := []struct {
+		name    string
+		newCtx  func() (context.Context, context.CancelFunc)
+		wantErr error
+	}{
+		{
+			name: "canceled context with a deadline",
+			newCtx: func() (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+				cancel()
+				return ctx, cancel
+			},
+			wantErr: context.Canceled,
+		},
+		{
+			name: "expired deadline",
+			newCtx: func() (context.Context, context.CancelFunc) {
+				return context.WithDeadline(context.Background(), time.Now().Add(-time.Minute))
+			},
+			wantErr: context.DeadlineExceeded,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := tc.newCtx()
+			defer cancel()
+			fw := &fakeWaiterAcceptor{wait: func(context.Context) error { return waitErr }}
+			arl := &AcceptRateLimiter{Acceptor: fw}
+
+			err := arl.Accept(ctx, nil)
+			if err != tc.wantErr {
+				t.Errorf("AcceptRateLimiter.Accept() = %v, want %v", err, tc.wantErr)
+			}
+			if fw.waitCalled {
+				t.Error("Wait() was called on an already done context")
+			}
+			if fw.acceptCalled {
+				t.Error("Accept() was called on an already done context")
+			}
+		})
+	}
+}
+
 func TestMinimumRateLimiter(t *testing.T) {
 	t.Parallel()
 

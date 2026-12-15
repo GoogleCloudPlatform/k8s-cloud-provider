@@ -65,6 +65,7 @@ type AcceptRateLimiter struct {
 }
 
 // Accept wraps an Acceptor and blocks on Accept or context.Done(). Key is ignored.
+// If ctx is already done, Accept returns ctx.Err() without consulting the Acceptor.
 // If Acceptor also implements Wait(context.Context) error, Accept delegates to it
 // directly to avoid leaking goroutines and token reservations when ctx is done.
 //
@@ -74,6 +75,11 @@ type AcceptRateLimiter struct {
 // error callers got when the context expired while waiting, so errors.Is checks
 // on context errors keep working.
 func (rl *AcceptRateLimiter) Accept(ctx context.Context, _ *RateLimitKey) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
 	if w, ok := rl.Acceptor.(waiter); ok {
 		err := w.Wait(ctx)
 		if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -83,11 +89,6 @@ func (rl *AcceptRateLimiter) Accept(ctx context.Context, _ *RateLimitKey) error 
 			return fmt.Errorf("%w: %w", context.DeadlineExceeded, err)
 		}
 		return err
-	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
 	}
 	ch := make(chan struct{})
 	go func() {

@@ -119,6 +119,9 @@ func TestAcceptRateLimiterWaitErrorWithDeadline(t *testing.T) {
 	// rate.Limiter.Wait returns this as a plain error when the call cannot be
 	// admitted before the context deadline.
 	rejectErr := errors.New("rate: Wait(n=1) would exceed context deadline")
+	// rate.Limiter.Wait returns this for a limiter with burst 0. It is not
+	// caused by the context deadline.
+	burstErr := errors.New("rate: Wait(n=1) exceeds limiter's burst 0")
 	tests := []struct {
 		name        string
 		waitErr     error
@@ -137,6 +140,13 @@ func TestAcceptRateLimiterWaitErrorWithDeadline(t *testing.T) {
 			waitErr:     rejectErr,
 			hasDeadline: false,
 			wantIs:      []error{rejectErr},
+			wantNotIs:   []error{context.DeadlineExceeded},
+		},
+		{
+			name:        "other Wait error with deadline is returned unchanged",
+			waitErr:     burstErr,
+			hasDeadline: true,
+			wantIs:      []error{burstErr},
 			wantNotIs:   []error{context.DeadlineExceeded},
 		},
 		{

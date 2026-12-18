@@ -225,6 +225,18 @@ func TestParseResourceURL(t *testing.T) {
 			"https://compute.googleapis.com/compute/v1/projects/some-gce-project/regions/us-central1/backendServices/bs1",
 			&ResourceID{"some-gce-project", meta.APIGroupCompute, "backendServices", meta.RegionalKey("bs1", "us-central1")},
 		},
+		{
+			"https://www.googleapis.com/compute/staging_v1/projects/some-gce-project/global/healthChecks/hc1",
+			&ResourceID{"some-gce-project", meta.APIGroupCompute, "healthChecks", meta.GlobalKey("hc1")},
+		},
+		{
+			"https://www.googleapis.com/compute/staging_beta/projects/some-gce-project/regions/us-central1/backendServices/bs1",
+			&ResourceID{"some-gce-project", meta.APIGroupCompute, "backendServices", meta.RegionalKey("bs1", "us-central1")},
+		},
+		{
+			"https://www.googleapis.com/compute/staging_alpha/projects/some-gce-project/zones/us-central1-c/instances/instance-1",
+			&ResourceID{"some-gce-project", meta.APIGroupCompute, "instances", meta.ZonalKey("instance-1", "us-central1-c")},
+		},
 	} {
 		t.Run(tc.in, func(t *testing.T) {
 			r, err := ParseResourceURL(tc.in)
@@ -548,6 +560,96 @@ func TestSelfLinkWithSetAPIDomain(t *testing.T) {
 		if link := SelfLink(tc.ver, tc.project, tc.resource, tc.key); link != tc.want {
 			t.Errorf("SelfLink(%v, %q, %q, %v) = %v, want %q", tc.ver, tc.project, tc.resource, tc.key, link, tc.want)
 		}
+	}
+}
+
+// Test that SelfLinkWithGroup() applies the compute version prefix only to the Compute API group.
+// No t.Parallel - we change global vars.
+func TestSelfLinkGroupWithSetComputeVersionPrefix(t *testing.T) {
+	t.Cleanup(func() {
+		SetComputeVersionPrefix("") // back to default
+	})
+
+	for _, tc := range []struct {
+		name             string
+		computeVerPrefix string
+		api              meta.APIGroup
+		ver              meta.Version
+		project          string
+		resource         string
+		key              *meta.Key
+		want             string
+	}{
+		{
+			name:             "empty version compute",
+			computeVerPrefix: "",
+			api:              meta.APIGroupCompute,
+			ver:              meta.VersionGA,
+			project:          "proj1",
+			resource:         "addresses",
+			key:              meta.RegionalKey("key1", "us-central1"),
+			want:             "https://www.googleapis.com/compute/v1/projects/proj1/regions/us-central1/addresses/key1",
+		},
+		{
+			name:             "staging compute alpha",
+			computeVerPrefix: "staging_",
+			api:              meta.APIGroupCompute,
+			ver:              meta.VersionAlpha,
+			project:          "proj2",
+			resource:         "disks",
+			key:              meta.ZonalKey("key2", "europe-west4-b"),
+			want:             "https://www.googleapis.com/compute/staging_alpha/projects/proj2/zones/europe-west4-b/disks/key2",
+		},
+		{
+			name:             "staging compute beta",
+			computeVerPrefix: "staging_",
+			api:              meta.APIGroupCompute,
+			ver:              meta.VersionBeta,
+			project:          "proj2",
+			resource:         "disks",
+			key:              meta.ZonalKey("key2", "europe-west4-b"),
+			want:             "https://www.googleapis.com/compute/staging_beta/projects/proj2/zones/europe-west4-b/disks/key2",
+		},
+		{
+			name:             "staging compute ga",
+			computeVerPrefix: "staging_",
+			api:              meta.APIGroupCompute,
+			ver:              meta.VersionGA,
+			project:          "proj2",
+			resource:         "disks",
+			key:              meta.ZonalKey("key2", "europe-west4-b"),
+			want:             "https://www.googleapis.com/compute/staging_v1/projects/proj2/zones/europe-west4-b/disks/key2",
+		},
+		{
+			name:             "ver not used in networkservices beta",
+			computeVerPrefix: "shouldnotbeinurl_",
+			api:              meta.APIGroupNetworkServices,
+			ver:              meta.VersionBeta,
+			project:          "proj3",
+			resource:         "tcproutes",
+			key:              meta.ZonalKey("key3", "europe-west4-b"),
+			want:             "https://www.googleapis.com/networkservices/v1beta1/projects/proj3/zones/europe-west4-b/tcproutes/key3",
+		},
+		{
+			name:             "ver not used in networkservices ga",
+			computeVerPrefix: "shouldnotbeinurl_",
+			api:              meta.APIGroupNetworkServices,
+			ver:              meta.VersionGA,
+			project:          "proj3",
+			resource:         "tcproutes",
+			key:              meta.ZonalKey("key3", "europe-west4-b"),
+			want:             "https://www.googleapis.com/networkservices/v1/projects/proj3/zones/europe-west4-b/tcproutes/key3",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Act
+			SetComputeVersionPrefix(tc.computeVerPrefix)
+
+			// Assert
+			if got := SelfLinkWithGroup(tc.api, tc.ver, tc.project, tc.resource, tc.key); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

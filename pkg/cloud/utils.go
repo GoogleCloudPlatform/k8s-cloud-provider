@@ -29,6 +29,10 @@ var (
 	domainPrefix          = "https://www.googleapis.com"
 	computePrefix         = "https://www.googleapis.com/compute"
 	networkServicesPrefix = "https://www.googleapis.com/networkservices"
+
+	// computeVersionPrefix stores optional GCE API environment, such as
+	// "staging_". For PROD this should be left empty.
+	computeVersionPrefix = ""
 )
 
 // SetAPIDomain sets the root of the URL for the API. The default domain is
@@ -37,6 +41,18 @@ func SetAPIDomain(domain string) {
 	domainPrefix = domain
 	computePrefix = domain + "/compute"
 	networkServicesPrefix = domain + "/networkservices"
+}
+
+// SetComputeVersionPrefix sets the optional env prefix that is used
+// before the compute API version.
+//
+// For example when set to "staging_", the URLs for compute would be:
+// `{domain}/compute/staging_{v1, beta, alpha}` instead of production's
+// `{domain}/compute/{v1, beta, alpha}`.`
+//
+// For prod it should be left empty.
+func SetComputeVersionPrefix(computePrefix string) {
+	computeVersionPrefix = computePrefix
 }
 
 // ResourceID identifies a GCE resource as parsed from compute resource URL.
@@ -139,7 +155,7 @@ func (r *ResourceID) String() string {
 // <ver>/projects/ path or legacy one <api_group>.googleapis.com/<ver>/projects/.
 // Unfortunately it cannot predict what comes before the API
 // group since that is configurable via SetAPIDomain.
-var apiGroupRegex = regexp.MustCompile(`([a-z]*)(\.googleapis\.com)?\/(alpha|beta|v1|v1alpha1|v1beta1)/projects`)
+var apiGroupRegex = regexp.MustCompile(`([a-z]*)(\.googleapis\.com)?\/(?:[a-z0-9_]+_)?(alpha|beta|v1|v1alpha1|v1beta1)/projects`)
 
 // ParseResourceURL parses resource URLs of the following formats:
 //
@@ -295,11 +311,14 @@ func SelfLink(ver meta.Version, project, resource string, key *meta.Key) string 
 
 // SelfLinkWithGroup returns the self link URL for the given object.
 func SelfLinkWithGroup(apiGroup meta.APIGroup, ver meta.Version, project, resource string, key *meta.Key) string {
-	var prefix string
+	var prefix, verPrefix string
 
 	switch apiGroup {
 	case meta.APIGroupCompute:
 		prefix = computePrefix
+		if computeVersionPrefix != "" {
+			verPrefix = computeVersionPrefix
+		}
 	case meta.APIGroupNetworkServices:
 		prefix = networkServicesPrefix
 	default:
@@ -308,15 +327,15 @@ func SelfLinkWithGroup(apiGroup meta.APIGroup, ver meta.Version, project, resour
 
 	switch ver {
 	case meta.VersionAlpha:
-		prefix = prefix + "/alpha"
+		prefix = prefix + "/" + verPrefix + "alpha"
 	case meta.VersionBeta:
 		if apiGroup == meta.APIGroupNetworkServices {
 			prefix = prefix + "/v1beta1"
 		} else {
-			prefix = prefix + "/beta"
+			prefix = prefix + "/" + verPrefix + "beta"
 		}
 	case meta.VersionGA:
-		prefix = prefix + "/v1"
+		prefix = prefix + "/" + verPrefix + "v1"
 	default:
 		prefix = "invalid-version"
 	}
